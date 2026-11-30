@@ -7,6 +7,21 @@ when upgrading lists it under "Upgrade notes".
 
 ## [Unreleased]
 
+## [1.3.1] - 2026-11-30
+
+### Upgrade notes
+
+- Pull the new image and recreate the container to apply the Debian security
+  update. Restarting an existing container does not update its packages.
+  No database migrations or configuration changes are required.
+
+### Security
+
+- Rebuild the runtime image with Debian security updates, including
+  libzstd1 1.5.7+dfsg-1+deb13u1 or newer to fix CVE-2026-124851
+  (information disclosure through an uninitialized Zstandard buffer).
+  Python dependencies and application behavior are unchanged.
+
 ## [1.3.0] - 2026-11-23
 
 ### Upgrade notes
