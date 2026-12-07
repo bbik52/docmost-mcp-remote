@@ -316,3 +316,49 @@ def test_smart_date_json_roundtrip(server: RunningServer, docmost: FakeDocmost) 
     )
     assert result["changed"]
     assert outline(docmost.pages["p1"]["document"]) == outline(SMART_DATE)
+
+
+@pytest.mark.parametrize("kind", ["itemsByLabel", "recentlyUpdated"])
+def test_dynamic_page_blocks_schema_and_markdown_warning(kind: str) -> None:
+    block = {"type": kind, "attrs": {"scope": "current", "labels": ["roadmap"]}}
+    assert check_document(_doc(block)) == []
+    assert markdown_losses(_doc(block)) == [f"{kind} blocks"]
+    table = _doc(
+        {
+            "type": "table",
+            "content": [
+                {
+                    "type": "tableRow",
+                    "content": [
+                        {"type": "tableCell", "content": [block]},
+                        {"type": "tableHeader", "content": [block]},
+                    ],
+                }
+            ],
+        }
+    )
+    assert check_document(table) == []
+    assert check_document(_doc({"type": "transclusionSource", "content": [block]})) == []
+
+
+@pytest.mark.parametrize("kind", ["itemsByLabel", "recentlyUpdated"])
+@pytest.mark.parametrize("version", ["0.98.0", ""])
+def test_dynamic_page_blocks_refuse_old_or_unknown_version(
+    server: RunningServer, docmost: FakeDocmost, kind: str, version: str
+) -> None:
+    docmost.recorder.routes["/api/version"] = ok({"currentVersion": version})
+    token = server.token(scopes=("write",))
+    document = _doc({"type": kind})
+    preview = server.call(
+        token,
+        "replace_page_json",
+        {
+            "page": "p1",
+            "document": document,
+            "dry_run": True,
+        },
+    )
+    assert preview["problems"]
+    with pytest.raises(ToolError, match=r"0\.98\.1"):
+        server.call(token, "replace_page_json", {"page": "p1", "document": document})
+    assert not any(r.url.path == "/api/pages/update" for r in docmost.recorder.requests)

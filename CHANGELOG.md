@@ -7,6 +7,13 @@ when upgrading lists it under "Upgrade notes".
 
 ## [Unreleased]
 
+### Changed
+
+- Test Docmost CE 0.98.1 and support the `itemsByLabel` and `recentlyUpdated`
+  document blocks, including table and synced-block placement. JSON writes
+  containing these blocks require a known Docmost version of at least 0.98.1.
+  Markdown replacement continues to warn before losing their configuration.
+
 ## [1.3.1] - 2026-11-30
 
 ### Upgrade notes

@@ -587,6 +587,11 @@ for `UPLOAD_RETENTION_MINUTES` and whatever was not added by then is deleted.
   <img src="https://raw.githubusercontent.com/bbik52/docmost-mcp-remote/master/docs/images/upload.png" width="560" alt="The upload page: a drop area, three images and a PDF with arrows to reorder them, and a Done button">
 </p>
 
+Dynamic page lists (`itemsByLabel` and `recentlyUpdated`) require Docmost
+0.98.1+ for JSON writes. Their filters survive JSON replacement and Markdown
+append/prepend. Replacing the whole body with Markdown warns before losing
+these blocks; use JSON to keep their configuration.
+
 <a id="resources-and-prompts"></a>
 
 ## 💬 Resources and prompts
@@ -621,8 +626,8 @@ Docmost Community Edition **0.80.1 or newer**. Older versions are refused at
 sign-in and on every tool call: they have published security advisories that
 the endpoints this server calls expose (CVE-2026-34212, fixed in 0.71.0, and
 CVE-2026-48073, fixed in 0.80.1). CI runs the integration tests against
-Docmost 0.80.1, 0.97.0 and 0.98.0: the oldest supported, previous and newest
-tested releases. The Docker tag `latest` is also tested as a non-blocking canary.
+Docmost 0.80.1, 0.97.0, 0.98.0 and 0.98.1, keeping existing required
+version checks alongside the newest tested release. The Docker tag `latest` is also tested as a non-blocking canary.
 Newer releases work in most cases and log a warning until they are added to
 the tested range. Docmost users who sign in with SSO only (an
 Enterprise feature) cannot use this server: it signs in with email and
@@ -776,7 +781,7 @@ Tests that need Postgres are skipped without `DATABASE_TEST_URL`; for example
 Integration tests run against a real Docmost:
 
 ```sh
-DOCMOST_VERSION=0.98.0 docker compose -f tests/integration/compose.yaml up -d
+DOCMOST_VERSION=0.98.1 docker compose -f tests/integration/compose.yaml up -d
 DOCMOST_TEST_URL=http://localhost:3000 uv run pytest tests/integration
 ```
 

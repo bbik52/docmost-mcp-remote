@@ -13,8 +13,9 @@ import pytest
 from fastmcp.exceptions import ToolError
 
 from docmost_mcp_remote.docmost.documents import outline
+from docmost_mcp_remote.docmost.version import Version
 from tests.harness import RunningServer
-from tests.integration.conftest import DOCMOST_URL, MEMBER
+from tests.integration.conftest import DOCMOST_URL, MEMBER, reported_version
 
 pytestmark = pytest.mark.integration
 
@@ -153,7 +154,7 @@ def test_restore_page_version(server: RunningServer) -> None:
 
 
 def test_smart_date_json_preservation(server: RunningServer) -> None:
-    if os.environ.get("DOCMOST_VERSION") not in {"0.98.0", "latest"}:
+    if os.environ.get("DOCMOST_VERSION") not in {"0.98.0", "0.98.1", "latest"}:
         pytest.skip("Smart dates need Docmost 0.98+")
     token = server.token(scopes=("write",), email=MEMBER[0], password=MEMBER[1])
     general = next(
@@ -192,4 +193,72 @@ def test_smart_date_json_preservation(server: RunningServer) -> None:
     with pytest.raises(ToolError, match="would remove"):
         server.call(
             token, "update_page", {"page": page, "content": "replace", "operation": "replace"}
+        )
+
+
+def test_dynamic_page_blocks_preserve_filters(server: RunningServer) -> None:
+    token = server.token(scopes=("write",), email=MEMBER[0], password=MEMBER[1])
+    version = reported_version(server, token)
+    if version is None or version < Version(0, 98, 1):
+        pytest.skip("Dynamic page blocks need Docmost 0.98.1+")
+    general = next(
+        s["id"] for s in server.call(token, "list_spaces")["spaces"] if s["slug"] == "general"
+    )
+    page = server.call(
+        token,
+        "create_page",
+        {"space_id": general, "title": f"Dynamic blocks {uuid.uuid4().hex[:8]}"},
+    )["id"]
+    blocks: list[dict[str, Any]] = [
+        {
+            "type": "itemsByLabel",
+            "attrs": {
+                "scope": "current",
+                "labels": ["roadmap"],
+                "match": "all",
+                "limit": 7,
+                "heading": "Roadmap",
+                "excludeLabels": ["obsolete"],
+            },
+        },
+        {
+            "type": "recentlyUpdated",
+            "attrs": {
+                "scope": "current",
+                "labels": ["roadmap"],
+                "limit": 9,
+                "hideHeading": True,
+                "excludeLabels": ["obsolete"],
+            },
+        },
+    ]
+    document = {"type": "doc", "content": blocks}
+    server.call(token, "replace_page_json", {"page": page, "document": document})
+    for operation in ("append", "prepend"):
+        server.call(
+            token,
+            "update_page",
+            {
+                "page": page,
+                "content": operation,
+                "operation": operation,
+            },
+        )
+    stored = _document(server.call(token, "get_page", {"page": page, "format": "json"}))
+    for expected in blocks:
+        actual = next(n for n in stored["content"] if n["type"] == expected["type"])
+        for key, value in expected["attrs"].items():
+            assert actual["attrs"][key] == value
+    losses = server.call(token, "get_page", {"page": page})["markdown_loses"]
+    assert "itemsByLabel blocks" in losses
+    assert "recentlyUpdated blocks" in losses
+    with pytest.raises(ToolError, match="would remove"):
+        server.call(
+            token,
+            "update_page",
+            {
+                "page": page,
+                "content": "replacement",
+                "operation": "replace",
+            },
         )
