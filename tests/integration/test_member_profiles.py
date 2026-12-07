@@ -11,7 +11,7 @@ pytestmark = pytest.mark.integration
 
 
 def test_profile_read_update_and_restore(migrated_database: str, tokens: dict[str, str]) -> None:
-    if os.environ.get("DOCMOST_VERSION") not in {"0.98.0", "latest"}:
+    if os.environ.get("DOCMOST_VERSION") not in {"0.98.0", "0.98.1", "latest"}:
         pytest.skip("Profiles need Docmost 0.98+")
     with RunningServer(
         docmost_url=DOCMOST_URL, docmost_allow_insecure_http=True, allowed_spaces="general"

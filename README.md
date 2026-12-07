@@ -49,7 +49,7 @@ Python package directly supports Python 3.12 through 3.15.
   `delete` and `admin` are opt-in per client. Nothing is deleted permanently,
   risky changes ask you first, and an encrypted snapshot of a page is saved
   before every change.
-- 🧰 **72 tools.** Read, search, write by section, comment with @-mentions,
+- 🧰 **76 tools.** Read, search, write by section, comment with @-mentions,
   move, label, export, restore old versions, check a space's health and run
   the workspace: spaces, groups, invitations and roles.
 - 📎 **Files without burning tokens.** The assistant gives you an upload link:
@@ -367,7 +367,7 @@ seven common clients, exact addresses, a multi-client example and setup steps.
 
 ## 🧰 Tools
 
-72 tools in groups. The scope is what a client needs to be granted to see the
+76 tools in groups. The scope is what a client needs to be granted to see the
 tool: `read` is always granted, the others are opt-in.
 
 **Account and spaces**
@@ -501,6 +501,10 @@ tool: `read` is always granted, the others are opt-in.
 | 70 | `update_my_profile` | write | Your display name, language and time zone only (0.98+) |
 | 71 | `get_workspace_language` | admin | Read the workspace default language (0.98+) |
 | 72 | `set_workspace_language` | admin | Set the default language for new members (0.98+) |
+| 73 | `list_trashed_spaces` | admin | List recoverable spaces (CE 0.98.1+) |
+| 74 | `restore_space` | admin | Restore a deleted space after confirmation (CE 0.98.1+) |
+| 75 | `get_page_blocks` | read | JSON blocks and page revision |
+| 76 | `edit_page_blocks` | write | Replace selected JSON blocks using the revision |
 
 People cannot be removed from the workspace or from groups, and groups cannot
 be deleted. Docmost has no way to create an account or edit someone else's
@@ -587,6 +591,32 @@ for `UPLOAD_RETENTION_MINUTES` and whatever was not added by then is deleted.
   <img src="https://raw.githubusercontent.com/bbik52/docmost-mcp-remote/master/docs/images/upload.png" width="560" alt="The upload page: a drop area, three images and a PDF with arrows to reorder them, and a Done button">
 </p>
 
+Dynamic page lists (`itemsByLabel` and `recentlyUpdated`) require Docmost
+0.98.1+ for JSON writes. Their filters survive JSON replacement and Markdown
+append/prepend. Replacing the whole body with Markdown warns before losing
+these blocks; use JSON to keep their configuration.
+
+### Space trash and selected block edits
+
+`list_trashed_spaces` and `restore_space` require admin scope, workspace admin
+or owner rights and a known Docmost 0.98.1+ version. Both honor `ALLOWED_SPACES`;
+restoring asks for confirmation because it restores access to the contents.
+They do not expose permanent deletion. Space trash is separate from archiving.
+
+Read `get_page_blocks`, then send `edit_page_blocks` the returned `revision`
+and `replacements` such as `[{"index": 0, "block": {"type": "paragraph",
+"content": [{"type": "text", "text": "Updated"}]}}]`. Indices are zero-based
+and replacements apply together; other blocks and their attributes are kept.
+`dry_run=true` validates without saving. A stale revision is refused; reread
+before retrying. Each write saves a snapshot usable with `restore_snapshot`.
+
+CE exposes whole-document JSON writes, not an atomic block-edit HTTP endpoint.
+This tool prepares a JSON replacement, checks the revision again before saving
+and serializes block edits within this server process. It also refuses recent
+edits by another person. This cannot exclude edits made during the final
+request, another process or unflushed live editor changes. Use it while nobody
+is editing the page; it does not offer native collaborative block editing.
+
 <a id="resources-and-prompts"></a>
 
 ## 💬 Resources and prompts
@@ -621,8 +651,8 @@ Docmost Community Edition **0.80.1 or newer**. Older versions are refused at
 sign-in and on every tool call: they have published security advisories that
 the endpoints this server calls expose (CVE-2026-34212, fixed in 0.71.0, and
 CVE-2026-48073, fixed in 0.80.1). CI runs the integration tests against
-Docmost 0.80.1, 0.97.0 and 0.98.0: the oldest supported, previous and newest
-tested releases. The Docker tag `latest` is also tested as a non-blocking canary.
+Docmost 0.80.1, 0.97.0 and 0.98.1: the oldest supported, previous minor
+and newest tested release. The Docker tag `latest` is also tested as a non-blocking canary.
 Newer releases work in most cases and log a warning until they are added to
 the tested range. Docmost users who sign in with SSO only (an
 Enterprise feature) cannot use this server: it signs in with email and
@@ -776,7 +806,7 @@ Tests that need Postgres are skipped without `DATABASE_TEST_URL`; for example
 Integration tests run against a real Docmost:
 
 ```sh
-DOCMOST_VERSION=0.98.0 docker compose -f tests/integration/compose.yaml up -d
+DOCMOST_VERSION=0.98.1 docker compose -f tests/integration/compose.yaml up -d
 DOCMOST_TEST_URL=http://localhost:3000 uv run pytest tests/integration
 ```
 
