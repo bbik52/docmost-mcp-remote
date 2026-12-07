@@ -109,7 +109,12 @@ class ToolGuard(Middleware):
         except Exception:
             await record("error")
             raise
-        await record("error" if getattr(result, "is_error", False) else "ok")
+        incomplete_removal = (
+            context.message.name in {"remove_group_members", "remove_space_members"}
+            and isinstance(result.structured_content, dict)
+            and result.structured_content.get("complete") is False
+        )
+        await record("error" if getattr(result, "is_error", False) or incomplete_removal else "ok")
         return result
 
 

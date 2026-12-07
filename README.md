@@ -49,7 +49,7 @@ Python package directly supports Python 3.12 through 3.15.
   `delete` and `admin` are opt-in per client. Nothing is deleted permanently,
   risky changes ask you first, and an encrypted snapshot of a page is saved
   before every change.
-- 🧰 **76 tools.** Read, search, write by section, comment with @-mentions,
+- 🧰 **78 tools.** Read, search, write by section, comment with @-mentions,
   move, label, export, restore old versions, check a space's health and run
   the workspace: spaces, groups, invitations and roles.
 - 📎 **Files without burning tokens.** The assistant gives you an upload link:
@@ -367,7 +367,7 @@ seven common clients, exact addresses, a multi-client example and setup steps.
 
 ## 🧰 Tools
 
-76 tools in groups. The scope is what a client needs to be granted to see the
+78 tools in groups. The scope is what a client needs to be granted to see the
 tool: `read` is always granted, the others are opt-in.
 
 **Account and spaces**
@@ -505,9 +505,10 @@ tool: `read` is always granted, the others are opt-in.
 | 74 | `restore_space` | admin | Restore a deleted space after confirmation (CE 0.98.1+) |
 | 75 | `get_page_blocks` | read | JSON blocks and page revision |
 | 76 | `edit_page_blocks` | write | Replace selected JSON blocks using the revision |
+| 77 | `remove_group_members` | admin | Remove group members, keeping their accounts |
+| 78 | `remove_space_members` | admin | Remove direct user/group memberships from one space |
 
-People cannot be removed from the workspace or from groups, and groups cannot
-be deleted. Docmost has no way to create an account or edit someone else's
+Workspace accounts cannot be removed and groups cannot be permanently deleted. Docmost has no way to create an account or edit someone else's
 profile: people join through an invitation and set their own password.
 
 <a id="safety-nets"></a>
@@ -616,6 +617,38 @@ and serializes block edits within this server process. It also refuses recent
 edits by another person. This cannot exclude edits made during the final
 request, another process or unflushed live editor changes. Use it while nobody
 is editing the page; it does not offer native collaborative block editing.
+
+### Membership removal and choosing an edit tool
+
+`remove_group_members(group, users)` removes users from a group across all spaces.
+`remove_space_members(space_id, users, groups)` removes only direct memberships
+in one space; access through other groups may remain. Accounts, groups and
+content stay. Both require admin scope and the caller's Docmost permissions;
+confirmation uses the client's elicitation support when available. Space changes
+honor `ALLOWED_SPACES`; global group removal is refused when it is configured.
+
+The default group cannot be changed and a group must retain an active member.
+Space removals require a remaining active administrator, directly or through a
+group. Checks run again after confirmation and removals are serialized within
+this server instance; external clients and other processes are not protected by
+an atomic transaction.
+
+Batches process one target at a time. Check `complete` and `outcomes`: `removed`
+means verified removal, `already_absent` means no membership existed,
+`unconfirmed` means the outcome could not be verified, and `not_attempted` means
+no attempt was made. An unconfirmed result stops the batch; reread membership
+before retrying. Earlier changes are not rolled back.
+
+| Task | Tool |
+|---|---|
+| Append/prepend Markdown | `update_page` |
+| Edit a heading-based Markdown section | `get_page_outline` → `get_section` → `replace_section` |
+| Replace selected JSON blocks while preserving formatting | `get_page_blocks` → `edit_page_blocks` |
+| Replace the entire JSON document | `get_page(format="json")` → `replace_page_json` |
+
+Section indices identify heading ranges; JSON block indices identify top-level
+document blocks. They are different coordinates. Section replacement rebuilds
+the entire body from Markdown and cannot preserve complex page formatting.
 
 <a id="resources-and-prompts"></a>
 

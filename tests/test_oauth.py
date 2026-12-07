@@ -27,7 +27,7 @@ from docmost_mcp_remote.db.store import Store, now
 from docmost_mcp_remote.oauth import DocmostOAuthProvider, redirect_uri_allowed
 from tests.conftest import make_settings
 from tests.fakes import Recorder, docmost_routes
-from tests.harness import RunningServer
+from tests.harness import RunningServer, sign_in_with_retry
 
 CSRF = re.compile(r'name="csrf" value="([^"]+)"')
 REDIRECT = "http://127.0.0.1:9999/callback"
@@ -98,12 +98,7 @@ class Flow:
         return self.http.get("/authorize", params={k: v for k, v in values.items() if v})
 
     def sign_in(self, email: str = "anna@example.com", password: str = "pw") -> None:
-        page = self.browser.get("/login")
-        csrf = CSRF.search(page.text)
-        assert csrf
-        signed_in = self.browser.post(
-            "/login", data={"csrf": csrf.group(1), "email": email, "password": password}
-        )
+        signed_in = sign_in_with_retry(self.browser, email, password)
         assert signed_in.status_code == 303
 
     def consent_path(self, client_id: str, challenge: str, **params: str) -> str:

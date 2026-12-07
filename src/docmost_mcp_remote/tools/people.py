@@ -1,14 +1,15 @@
 """The workspace's people: groups, invitations, workspace roles and deactivation.
 
 Listing is read scope; every change needs the ``admin`` scope, and Docmost
-still checks that the member is a workspace admin or owner. Removing people
-from the workspace or from a group and deleting groups are not offered.
+still checks that the member is a workspace admin or owner. Removing workspace
+accounts and deleting groups are not offered.
 Docmost has no way to create an account or change another person's profile:
 people join through an invitation and set their own password.
 """
 
 from __future__ import annotations
 
+import asyncio
 from typing import Annotated, Any
 
 import mcp_types as mt
@@ -23,8 +24,15 @@ from docmost_mcp_remote.docmost.models import Invitation, InviteRole, WorkspaceR
 from docmost_mcp_remote.docmost.version import Version
 from docmost_mcp_remote.members import MemberService
 from docmost_mcp_remote.tools.common import as_member, require_known_version
-from docmost_mcp_remote.tools.confirm import confirm
+from docmost_mcp_remote.tools.confirm import confirm, named
 from docmost_mcp_remote.tools.manage import _group, _group_ids, _person, _user_ids
+from docmost_mcp_remote.tools.membership import (
+    active_users,
+    group_info,
+    group_users,
+    remove_batch,
+    resolve_groups,
+)
 from docmost_mcp_remote.tools.read import Cursor, Limit, _summary
 from docmost_mcp_remote.tools.spaces import SpacePolicy
 from docmost_mcp_remote.tools.write import find_person
@@ -63,7 +71,9 @@ async def _pending(backend: DocmostBackend, email: str) -> Invitation | None:
     return next((item for item in found.items if item.email.lower() == email.lower()), None)
 
 
-def register(mcp: FastMCP, settings: Settings, members: MemberService) -> None:
+def register(
+    mcp: FastMCP, settings: Settings, members: MemberService, *, membership_lock: asyncio.Lock
+) -> None:
     async def one_group(backend: DocmostBackend, ref: str) -> str:
         return (await _group_ids(backend, [ref]))[0]
 
@@ -215,6 +225,80 @@ def register(mcp: FastMCP, settings: Settings, members: MemberService) -> None:
             user_ids = await _user_ids(backend, users)
             await backend.add_group_members(group_id, user_ids)
             return {"group_id": group_id, "added_user_ids": user_ids}
+
+        return await as_member(members, action)
+
+    @mcp.tool(
+        name="remove_group_members",
+        description=(
+            "Remove users from a group, withdrawing the roles that group grants in all spaces. "
+            "Keeps their workspace accounts and other memberships. For one space only, use "
+            "remove_space_members instead. Needs admin scope and a workspace admin or owner. "
+            "Refuses the default group, removing the last active group member, and servers "
+            "restricted by ALLOWED_SPACES because group membership is workspace-wide. "
+            "Asks for confirmation when supported. Removals are sequential, not atomic; "
+            "check complete and each outcome, and reread membership after an unconfirmed result."
+        ),
+        annotations=_ADMIN_ACCESS,
+        auth=require_scopes("admin"),
+    )
+    async def remove_group_members(
+        group: GroupRef, users: Users
+    ) -> dict[str, Any] | mt.InputRequiredResult:
+        if settings.allowed_spaces:
+            raise ToolError(
+                "Group membership affects all spaces; ALLOWED_SPACES cannot confine it."
+            )
+
+        async def action(backend: DocmostBackend) -> dict[str, Any] | mt.InputRequiredResult:
+            if (await backend.current_user()).role not in {"admin", "owner"}:
+                raise ToolError("Removing group members needs a workspace admin or owner.")
+            group_id = (await resolve_groups(backend, [group]))[0]
+            user_ids = list(dict.fromkeys(await _user_ids(backend, users)))
+
+            async def check() -> tuple[str, set[tuple[str, str]]]:
+                found = await group_info(backend, group_id)
+                if found.is_default is not False:
+                    raise ToolError("The default group cannot be changed by this tool.")
+                listed = await group_users(backend, group_id)
+                existing = {("user", person.id) for person in listed}
+                if any(("user", uid) in existing for uid in user_ids):
+                    active = await active_users(backend)
+                    if not any(
+                        person.id in active and person.id not in user_ids for person in listed
+                    ):
+                        raise ToolError(
+                            "Keep at least one active member in the group. Nothing was changed."
+                        )
+                return found.name, existing
+
+            async def remove(kind: str, identifier: str) -> None:
+                await backend.remove_group_member(group_id, identifier)
+
+            async def absent(kind: str, identifier: str) -> bool:
+                return all(
+                    person.id != identifier for person in await group_users(backend, group_id)
+                )
+
+            name, existing = await check()
+            targets = [("user", uid) for uid in user_ids]
+            if not any(target in existing for target in targets):
+                return {
+                    "group_id": group_id,
+                    **await remove_batch(targets, existing, remove, absent),
+                }
+            asked = await confirm(
+                f"Remove {', '.join(users)} from the group {named(name)}? "
+                "They lose access granted by this group in every space; their accounts remain."
+            )
+            if isinstance(asked, mt.InputRequiredResult):
+                return asked
+            async with membership_lock:
+                _, existing = await check()
+                return {
+                    "group_id": group_id,
+                    **await remove_batch(targets, existing, remove, absent),
+                }
 
         return await as_member(members, action)
 

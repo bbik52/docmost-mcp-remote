@@ -432,15 +432,13 @@ def register(
     @mcp.tool(
         name="update_page",
         description=(
-            "Change a page body with Markdown. Prefer operation 'append' or 'prepend', which "
-            "keep the existing text, comments and formatting. 'replace' rewrites the whole "
-            "body; read the page first and send the complete new body. It is refused on pages "
-            "with formatting Markdown cannot hold (get_page lists it in markdown_loses); use "
-            "replace_page_json there. 'replace' is also refused while someone else is editing "
-            "the page. The previous body is saved as a snapshot that "
-            "restore_snapshot can bring back. With dry_run=true nothing is written and the "
-            "result shows the change as a diff. To change one part of a long page, prefer "
-            "replace_section."
+            "Append or prepend Markdown, or replace a page's entire Markdown body. For a "
+            "heading-based section use replace_section; for selected JSON blocks use "
+            "edit_page_blocks; for a complete JSON document use replace_page_json. "
+            "Append/prepend preserve existing formatting and comments. operation='replace' "
+            "requires the full new body, rejects formatting Markdown cannot preserve, and "
+            "refuses recent edits by another person. Saves a snapshot before writing. dry_run "
+            "previews the diff without saving."
         ),
         annotations=_OVERWRITE,
         auth=require_scopes("write"),
@@ -475,14 +473,12 @@ def register(
     @mcp.tool(
         name="replace_page_json",
         description=(
-            "Replace a whole page body with a ProseMirror JSON document, as get_page with "
-            "format='json' returns it. Unlike Markdown this keeps everything Docmost can show: "
-            "colors, merged table cells, columns, diagrams, mentions, comment highlights. "
-            "Read the page as JSON first, change it and send the complete document. It is "
-            "checked against Docmost's editor schema before anything is written, refused while "
-            "someone else is editing the page, and the previous body is saved as a snapshot. "
-            "With dry_run=true nothing is written; the result lists any problems and shows "
-            "the change as a Markdown diff."
+            "Replace the entire page body with a complete ProseMirror JSON document. For "
+            "selected top-level blocks use edit_page_blocks instead; for adding Markdown use "
+            "update_page. First read get_page with format='json', preserve attributes, then "
+            "send the full edited document. Validates Docmost's supported editor schema, "
+            "preserves supported rich formatting, refuses recent edits by another person, and "
+            "saves a snapshot. dry_run validates and shows a Markdown diff without saving."
         ),
         annotations=_OVERWRITE,
         auth=require_scopes("write"),
@@ -528,13 +524,13 @@ def register(
     @mcp.tool(
         name="replace_section",
         description=(
-            "Replace one section of a page, found with get_page_outline and read with "
-            "get_section. Pass the section_hash from get_section: if the section changed "
-            "since, nothing is written. By default the heading is kept and content replaces "
-            "what is under it, subsections included; with keep_heading=false content replaces "
-            "the heading too, and an empty content removes the section. The whole body is "
-            "saved as a snapshot first. The whole body is rewritten from Markdown, so this is "
-            "refused on pages with formatting Markdown cannot hold, as update_page replace is."
+            "Replace one heading-based section using Markdown, not JSON block indices. First "
+            "get_page_outline, then get_section for its index and section_hash; a changed "
+            "section is refused. For selected rich-text JSON blocks use edit_page_blocks "
+            "instead. Includes subsections; keep_heading=true preserves the heading. With "
+            "keep_heading=false an empty content removes the section. Rebuilds the whole body "
+            "from Markdown and refuses pages with formatting it cannot preserve. Saves a "
+            "snapshot before writing."
         ),
         annotations=_OVERWRITE,
         auth=require_scopes("write"),
@@ -1072,8 +1068,11 @@ def register(
     @mcp.tool(
         name="get_page_blocks",
         description=(
-            "Read a page as top-level ProseMirror JSON blocks and a revision for "
-            "edit_page_blocks. Keep all attributes when changing a block."
+            "Read top-level JSON blocks, their zero-based indices, and the page revision needed "
+            "by edit_page_blocks. Use for preserving rich formatting while editing selected "
+            "blocks. For heading-based Markdown sections use get_page_outline then get_section; "
+            "for the whole document use get_page with format='json'. Keep all block attributes "
+            "when preparing replacements."
         ),
         annotations=_READ_ONLY,
         auth=require_scopes("read"),
@@ -1098,12 +1097,13 @@ def register(
     @mcp.tool(
         name="edit_page_blocks",
         description=(
-            "Replace selected top-level JSON blocks, keeping all other blocks unchanged. "
-            "Requires the revision from get_page_blocks; reread after a conflict. "
-            "Saves a snapshot and refuses recent edits by another person. "
-            "Uses a whole-document JSON write: concurrent edits during the write "
-            "are not protected by an atomic server revision check. "
-            "Use when nobody is editing the page. dry_run validates without writing."
+            "Replace selected top-level JSON blocks by index; other blocks and attributes are "
+            "preserved. First call get_page_blocks and supply its revision. For a heading-based "
+            "Markdown section use replace_section; for the entire JSON document use "
+            "replace_page_json. Reread after a revision conflict. Saves a snapshot and refuses "
+            "recent edits by another person. Writes the whole JSON document, without atomic "
+            "protection against concurrent live edits; use while nobody is editing. dry_run "
+            "validates without saving."
         ),
         annotations=_OVERWRITE,
         auth=require_scopes("write"),
