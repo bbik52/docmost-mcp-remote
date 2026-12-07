@@ -33,12 +33,15 @@ def reported_version(server: RunningServer, token: str) -> Version | None:
     without a version when that request fails, as it can on shared CI runners.
     """
     reported = server.call(token, "whoami")["docmost_version"]
-    # The pinned image is authoritative when Docmost's GitHub lookup fails.
-    reported = reported or os.environ.get("DOCMOST_VERSION", "")
-    try:
-        return parse_version(reported) if reported else None
-    except ValueError:
-        return None
+    # whoami uses the non-empty string "unknown" when the lookup fails.
+    # Fall back after parsing, not just for empty values.
+    for candidate in (reported, os.environ.get("DOCMOST_VERSION", "")):
+        if candidate:
+            try:
+                return parse_version(candidate)
+            except ValueError:
+                continue
+    return None
 
 
 def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
