@@ -49,7 +49,7 @@ Python package directly supports Python 3.12 through 3.15.
   `delete` and `admin` are opt-in per client. Nothing is deleted permanently,
   risky changes ask you first, and an encrypted snapshot of a page is saved
   before every change.
-- 🧰 **72 tools.** Read, search, write by section, comment with @-mentions,
+- 🧰 **76 tools.** Read, search, write by section, comment with @-mentions,
   move, label, export, restore old versions, check a space's health and run
   the workspace: spaces, groups, invitations and roles.
 - 📎 **Files without burning tokens.** The assistant gives you an upload link:
@@ -367,7 +367,7 @@ seven common clients, exact addresses, a multi-client example and setup steps.
 
 ## 🧰 Tools
 
-72 tools in groups. The scope is what a client needs to be granted to see the
+76 tools in groups. The scope is what a client needs to be granted to see the
 tool: `read` is always granted, the others are opt-in.
 
 **Account and spaces**
@@ -501,6 +501,10 @@ tool: `read` is always granted, the others are opt-in.
 | 70 | `update_my_profile` | write | Your display name, language and time zone only (0.98+) |
 | 71 | `get_workspace_language` | admin | Read the workspace default language (0.98+) |
 | 72 | `set_workspace_language` | admin | Set the default language for new members (0.98+) |
+| 73 | `list_trashed_spaces` | admin | List recoverable spaces (CE 0.98.1+) |
+| 74 | `restore_space` | admin | Restore a deleted space after confirmation (CE 0.98.1+) |
+| 75 | `get_page_blocks` | read | JSON blocks and page revision |
+| 76 | `edit_page_blocks` | write | Replace selected JSON blocks using the revision |
 
 People cannot be removed from the workspace or from groups, and groups cannot
 be deleted. Docmost has no way to create an account or edit someone else's
@@ -591,6 +595,27 @@ Dynamic page lists (`itemsByLabel` and `recentlyUpdated`) require Docmost
 0.98.1+ for JSON writes. Their filters survive JSON replacement and Markdown
 append/prepend. Replacing the whole body with Markdown warns before losing
 these blocks; use JSON to keep their configuration.
+
+### Space trash and selected block edits
+
+`list_trashed_spaces` and `restore_space` require admin scope, workspace admin
+or owner rights and a known Docmost 0.98.1+ version. Both honor `ALLOWED_SPACES`;
+restoring asks for confirmation because it restores access to the contents.
+They do not expose permanent deletion. Space trash is separate from archiving.
+
+Read `get_page_blocks`, then send `edit_page_blocks` the returned `revision`
+and `replacements` such as `[{"index": 0, "block": {"type": "paragraph",
+"content": [{"type": "text", "text": "Updated"}]}}]`. Indices are zero-based
+and replacements apply together; other blocks and their attributes are kept.
+`dry_run=true` validates without saving. A stale revision is refused; reread
+before retrying. Each write saves a snapshot usable with `restore_snapshot`.
+
+CE exposes whole-document JSON writes, not an atomic block-edit HTTP endpoint.
+This tool prepares a JSON replacement, checks the revision again before saving
+and serializes block edits within this server process. It also refuses recent
+edits by another person. This cannot exclude edits made during the final
+request, another process or unflushed live editor changes. Use it while nobody
+is editing the page; it does not offer native collaborative block editing.
 
 <a id="resources-and-prompts"></a>
 

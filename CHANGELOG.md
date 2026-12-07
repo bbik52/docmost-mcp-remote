@@ -7,6 +7,15 @@ when upgrading lists it under "Upgrade notes".
 
 ## [Unreleased]
 
+### Added
+
+- Workspace space-trash listing and confirmed restoration with admin scope,
+  workspace permissions, space allowlists and a Docmost 0.98.1 version gate.
+- JSON block reads with revision hashes and selected-block replacements with
+  stale-revision checks, per-process block-edit serialization, validation,
+  dry runs and snapshots. CE writes the whole JSON document; concurrent
+  live editing is not atomically protected.
+
 ### Changed
 
 - Test Docmost CE 0.98.1 and support the `itemsByLabel` and `recentlyUpdated`
