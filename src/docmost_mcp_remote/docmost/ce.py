@@ -406,6 +406,15 @@ class CeDocmostSession:
         data = await self._call("spaces/info", {"spaceId": space_id})
         return Space.from_api(data)
 
+    async def list_trashed_spaces(
+        self, *, cursor: str | None = None, limit: int = 50
+    ) -> Paginated[Space]:
+        data = await self._call("spaces/trash", {"cursor": cursor, "limit": _limit(limit)})
+        return _paginated(data, [Space.from_api(item) for item in _items(data)])
+
+    async def restore_space(self, space_id: str) -> None:
+        await self._call("spaces/restore", {"spaceId": space_id})
+
     async def set_space_archived(self, space_id: str, archived: bool) -> None:
         path = "spaces/archive" if archived else "spaces/unarchive"
         await self._call(path, {"spaceId": space_id})

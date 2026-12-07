@@ -262,3 +262,29 @@ def test_dynamic_page_blocks_preserve_filters(server: RunningServer) -> None:
                 "operation": "replace",
             },
         )
+
+
+def test_selected_block_edit_and_conflict(server: RunningServer) -> None:
+    token = server.token(scopes=("write",), email=MEMBER[0], password=MEMBER[1])
+    general = next(
+        s["id"] for s in server.call(token, "list_spaces")["spaces"] if s["slug"] == "general"
+    )
+    page = server.call(
+        token, "create_page", {"space_id": general, "title": f"Block edits {uuid.uuid4().hex[:8]}"}
+    )["id"]
+    server.call(token, "replace_page_json", {"page": page, "document": RICH})
+    read = server.call(token, "get_page_blocks", {"page": page})
+    original = _document(server.call(token, "get_page", {"page": page, "format": "json"}))
+    replacement = {"type": "paragraph", "content": [{"type": "text", "text": "Changed title"}]}
+    arguments = {
+        "page": page,
+        "revision": read["revision"],
+        "replacements": [{"index": 0, "block": replacement}],
+    }
+    edited = server.call(token, "edit_page_blocks", arguments)
+    assert edited["changed"]
+    stored = _document(server.call(token, "get_page", {"page": page, "format": "json"}))
+    assert stored["content"][1:] == original["content"][1:]
+    with pytest.raises(ToolError, match="page changed"):
+        server.call(token, "edit_page_blocks", arguments)
+    assert server.call(token, "restore_snapshot", {"snapshot_id": edited["snapshot_id"]})["changed"]
