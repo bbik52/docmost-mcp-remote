@@ -14,7 +14,7 @@ pytestmark = pytest.mark.integration
 def test_workspace_language_preserves_members_preferences(
     migrated_database: str, tokens: dict[str, str]
 ) -> None:
-    if os.environ.get("DOCMOST_VERSION") not in {"0.98.0", "latest"}:
+    if os.environ.get("DOCMOST_VERSION") not in {"0.98.0", "0.98.1", "latest"}:
         pytest.skip("Workspace language needs Docmost 0.98+")
     with RunningServer(docmost_url=DOCMOST_URL, docmost_allow_insecure_http=True) as server:
         token = server.token(scopes=("admin",), email=OWNER[0], password=OWNER[1])

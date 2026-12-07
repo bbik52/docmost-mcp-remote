@@ -128,6 +128,7 @@ def test_tool_list(server: RunningServer) -> None:
         "get_attachment",
         "get_member_profile",
         "get_page",
+        "get_page_blocks",
         "get_page_outline",
         "get_page_tree",
         "get_page_version",

@@ -15,6 +15,11 @@ from tests.integration.conftest import reported_version
         (None, "0.80.1", Version(0, 80, 1)),
         (None, "0.98.0", Version(0, 98, 0)),
         (None, "latest", None),
+        ("unknown", "0.80.1", Version(0, 80, 1)),
+        ("unknown", "0.98.1", Version(0, 98, 1)),
+        ("unknown", "latest", None),
+        ("invalid-version", "0.80.1", Version(0, 80, 1)),
+        ("", "0.80.1", Version(0, 80, 1)),
         ("0.97.0", "0.98.0", Version(0, 97, 0)),
     ],
 )

@@ -15,7 +15,7 @@ pytestmark = pytest.mark.integration
 def test_archive_restore_with_space_allowlist(
     migrated_database: str, tokens: dict[str, str]
 ) -> None:
-    if os.environ.get("DOCMOST_VERSION") not in {"0.98.0", "latest"}:
+    if os.environ.get("DOCMOST_VERSION") not in {"0.98.0", "0.98.1", "latest"}:
         pytest.skip("Space archiving needs Docmost 0.98+")
     slug = f"ar{uuid.uuid4().hex[:8]}"
     with RunningServer(docmost_url=DOCMOST_URL, docmost_allow_insecure_http=True) as server:
