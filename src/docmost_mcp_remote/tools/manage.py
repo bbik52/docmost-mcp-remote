@@ -471,3 +471,65 @@ def register(mcp: FastMCP, settings: Settings, members: MemberService) -> None:
             return {"space_id": space_id, "role": role, "user_id": user_id, "group_id": group_id}
 
         return await as_member(members, action)
+
+    @mcp.tool(
+        name="list_trashed_spaces",
+        description=(
+            "List deleted spaces still recoverable from the workspace trash. "
+            "Needs Docmost 0.98.1+ and workspace admin or owner rights."
+        ),
+        annotations=_READ_ONLY,
+        auth=require_scopes("admin"),
+    )
+    async def list_trashed_spaces(cursor: Cursor = None, limit: Limit = 50) -> dict[str, Any]:
+        async def action(backend: DocmostBackend) -> dict[str, Any]:
+            await require_known_version(backend, Version(0, 98, 1))
+            found = await backend.list_trashed_spaces(cursor=cursor, limit=limit)
+            return {
+                "spaces": [
+                    {
+                        **_space(s, docmost_base),
+                        "deleted_at": s.deleted_at.isoformat() if s.deleted_at else None,
+                    }
+                    for s in found.items
+                    if policy.allows_space(s)
+                ],
+                "next_cursor": found.next_cursor if found.has_next_page else None,
+            }
+
+        return await as_member(members, action)
+
+    @mcp.tool(
+        name="restore_space",
+        description=(
+            "Restore a deleted space from the workspace trash. Needs Docmost 0.98.1+ "
+            "and workspace admin or owner rights. Ask the person before restoring access."
+        ),
+        annotations=_ADMIN,
+        auth=require_scopes("admin"),
+    )
+    async def restore_space(space_id: SpaceId) -> dict[str, Any] | mt.InputRequiredResult:
+        async def action(backend: DocmostBackend) -> dict[str, Any] | mt.InputRequiredResult:
+            await require_known_version(backend, Version(0, 98, 1))
+            cursor = None
+            target = None
+            for _ in range(20):
+                batch = await backend.list_trashed_spaces(cursor=cursor, limit=100)
+                target = next(
+                    (s for s in batch.items if s.id == space_id and policy.allows_space(s)), None
+                )
+                if target or not batch.has_next_page or not batch.next_cursor:
+                    break
+                cursor = batch.next_cursor
+            if target is None:
+                raise ToolError("Docmost: Deleted space not found in the accessible trash.")
+            asked = await confirm(f"Restore the deleted space {named(target.name)} and its access?")
+            if isinstance(asked, mt.InputRequiredResult):
+                return asked
+            await backend.restore_space(target.id)
+            restored = await backend.get_space(target.id)
+            if restored.deleted_at is not None:
+                raise ToolError("Docmost did not confirm the space was restored.")
+            return {**_space(restored, docmost_base), "restored": True}
+
+        return await as_member(members, action)

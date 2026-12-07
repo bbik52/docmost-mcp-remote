@@ -266,7 +266,8 @@ async def test_create_comment_sends_prosemirror_json() -> None:
 
 
 @pytest.mark.parametrize(
-    ("version", "tested"), [("0.80.1", True), ("0.98.0", True), ("0.99.1", False)]
+    ("version", "tested"),
+    [("0.80.1", True), ("0.98.0", True), ("0.98.1", True), ("0.98.2", False), ("0.99.1", False)],
 )
 async def test_version_supported(version: str, tested: bool) -> None:
     mock = Recorder({"/api/version": ok({"currentVersion": version})})
