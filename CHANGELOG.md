@@ -7,6 +7,17 @@ when upgrading lists it under "Upgrade notes".
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-07
+
+### Upgrade notes
+
+- No database migrations or required configuration changes. Docmost CE 0.80.1
+  remains the minimum; space-trash operations and dynamic page-list JSON writes
+  require a known Docmost version of at least 0.98.1.
+- Recreate containers with the new image to apply dependency and base-image
+  updates. Selected-block edits use whole-document writes; use them while
+  nobody is editing the page, as live edits cannot be protected atomically.
+
 ### Added
 
 - Workspace space-trash listing and confirmed restoration with admin scope,
@@ -22,6 +33,24 @@ when upgrading lists it under "Upgrade notes".
   document blocks, including table and synced-block placement. JSON writes
   containing these blocks require a known Docmost version of at least 0.98.1.
   Markdown replacement continues to warn before losing their configuration.
+
+- Test Docmost 0.80.1, 0.97.0 and 0.98.1, plus the non-blocking `latest`
+  canary, replacing the superseded 0.98.0 matrix entry.
+- Update FastMCP and fastmcp-slim to 4.2.6, cryptography to 51.0.0, httpx to
+  0.29.0 and pydantic-settings to 2.16.4; refresh the Python 3.15 image digest,
+  setup-uv to 10.4.2 and cosign-installer to 4.1.4.
+
+### Fixed
+
+- Use the pinned Docmost image version in integration tests when the server
+  reports an unknown version, preserving version guards for older releases.
+- Retry transient sign-in failures while integration-test sessions settle.
+
+### Security
+
+- Update the development-only transitive dependency filelock from 4.2.4 to
+  4.3.0, addressing 30 published advisories. It is not included in the server's
+  runtime dependency set or the final Docker image.
 
 ## [1.3.1] - 2026-11-30
 
