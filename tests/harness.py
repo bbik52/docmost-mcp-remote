@@ -20,10 +20,31 @@ from docmost_mcp_remote.server import create_app
 from tests.conftest import make_settings
 
 _CSRF = re.compile(r'name="csrf" value="([^"]+)"')
-_TOKEN = re.compile(r"dmr_[A-Za-z0-9_-]+")
+_TOKEN = re.compile(r'<code class="token">(dmr_[A-Za-z0-9_-]+)</code>')
 SIGN_IN_TIMEOUT = 60.0
 SIGN_IN_ATTEMPTS = 6
 SIGN_IN_BACKOFF = 15.0
+
+
+def token_from_page(html: str) -> str:
+    """Read the newly displayed bearer, not a token-like substring of a random CSRF."""
+    token = _TOKEN.search(html)
+    assert token, "The new-token field is missing"
+    return token.group(1)
+
+
+def sign_in_with_retry(web: httpx.Client, email: str, password: str) -> httpx.Response:
+    """Retry explicit upstream unavailability only; rejected passwords fail immediately."""
+    for attempt in range(SIGN_IN_ATTEMPTS):
+        csrf = _CSRF.search(web.get("/login").text)
+        assert csrf
+        answer = web.post(
+            "/login", data={"csrf": csrf.group(1), "email": email, "password": password}
+        )
+        if "not available right now" not in answer.text or attempt == SIGN_IN_ATTEMPTS - 1:
+            return answer
+        time.sleep(SIGN_IN_BACKOFF)
+    raise AssertionError("Sign-in attempts exhausted")
 
 
 def _free_port() -> int:
@@ -66,25 +87,14 @@ class RunningServer:
         # Sign-in asks Docmost for its version, which Docmost checks against
         # GitHub; that can take longer than httpx's default five seconds.
         with httpx.Client(base_url=self.url, timeout=SIGN_IN_TIMEOUT) as web:
-            for attempt in range(SIGN_IN_ATTEMPTS):
-                csrf = _CSRF.search(web.get("/login").text)
-                assert csrf
-                answer = web.post(
-                    "/login", data={"csrf": csrf.group(1), "email": email, "password": password}
-                )
-                # Docmost limits sign-ins to about ten a minute; the suite signs in more.
-                if "not available right now" not in answer.text or attempt == SIGN_IN_ATTEMPTS - 1:
-                    break
-                time.sleep(SIGN_IN_BACKOFF)
+            sign_in_with_retry(web, email, password)
             csrf = _CSRF.search(web.get("/account").text)
             assert csrf, "sign-in failed"
             created = web.post(
                 "/account/tokens",
                 data={"csrf": csrf.group(1), "name": "test", "scope": list(scopes)},
             ).text
-        token = _TOKEN.search(created)
-        assert token
-        return token.group(0)
+        return token_from_page(created)
 
     def call(self, token: str, tool: str, arguments: dict[str, Any] | None = None) -> Any:
         """Call one tool and return its structured result."""

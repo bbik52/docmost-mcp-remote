@@ -12,6 +12,7 @@ from docmost_mcp_remote.server import create_app
 from docmost_mcp_remote.web.routes import safe_next
 from tests.conftest import make_settings
 from tests.fakes import Recorder, docmost_routes
+from tests.harness import token_from_page
 
 CSRF = re.compile(r'name="csrf" value="([^"]+)"')
 
@@ -74,15 +75,14 @@ def test_sign_in_and_tokens(web: TestClient) -> None:
         data={"csrf": csrf, "name": "laptop", "scope": ["write", "superuser"]},
     )
     assert created.status_code == 200
-    token = re.search(r"dmr_[A-Za-z0-9_-]+", created.text)
-    assert token
+    token = token_from_page(created.text)
     assert "read, write" in created.text
     assert "superuser" not in created.text
 
     # Shown once: a reload shows only the hint.
     again = web.get("/account")
-    assert token.group(0) not in again.text
-    assert token.group(0)[:10] in again.text
+    assert token not in again.text
+    assert token[:10] in again.text
 
     grant_id = re.search(r"/account/grants/([0-9a-f-]+)/revoke", again.text)
     assert grant_id

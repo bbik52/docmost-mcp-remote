@@ -32,6 +32,14 @@ when upgrading lists it under "Upgrade notes".
   blocks and whole-document JSON. Link the corresponding read/edit workflows
   in tool descriptions without renaming tools or changing their input schemas.
 
+### Fixed
+
+- Read test bearer tokens from the explicit new-token field so random CSRF
+  values containing the token prefix cannot cause intermittent sign-in failures.
+- Apply the existing bounded sign-in retry to the OAuth integration driver when
+  Docmost is temporarily unavailable or rate limiting requests; rejected
+  passwords still fail immediately.
+
 ## [1.4.0] - 2026-12-07
 
 ### Upgrade notes
