@@ -8,18 +8,21 @@ its collaboration service dropped it, so only the read-back proves it.
 from __future__ import annotations
 
 import asyncio
+import copy
+import hashlib
 import json
 import logging
 import uuid
 from collections.abc import Iterable
 from datetime import UTC, datetime
 from typing import Annotated, Any, Literal
+from weakref import WeakValueDictionary
 
 import mcp_types as mt
 from fastmcp import FastMCP
 from fastmcp.exceptions import ToolError
 from fastmcp.server.auth import require_scopes
-from pydantic import Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from docmost_mcp_remote.auth import current_member_id
 from docmost_mcp_remote.config import Settings
@@ -138,9 +141,25 @@ async def check_not_busy(members: MemberService, member_id: uuid.UUID, page: Pag
     )
 
 
+class BlockReplacement(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    index: int = Field(ge=0, description="Zero-based top-level block index from get_page_blocks.")
+    block: dict[str, Any] = Field(
+        description="Complete replacement ProseMirror block, with attributes."
+    )
+
+
+def document_revision(document: dict[str, Any]) -> str:
+    encoded = json.dumps(document, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+    return hashlib.sha256(encoded.encode()).hexdigest()
+
+
 async def check_document_version(backend: DocmostBackend, document: dict[str, Any]) -> None:
     """Do not send new node types to releases that would silently drop them."""
-    if any(kind == "date" for kind, _ in outline(document)):
+    kinds = {kind for kind, _ in outline(document)}
+    if kinds & {"itemsByLabel", "recentlyUpdated"}:
+        await require_known_version(backend, Version(0, 98, 1))
+    if "date" in kinds:
         await require_known_version(backend, Version(0, 98, 0))
 
 
@@ -152,6 +171,7 @@ async def write_document(
     page: Page,
     document: dict[str, Any],
     reason: str,
+    expected_document: dict[str, Any] | None = None,
 ) -> tuple[uuid.UUID, bool]:
     """Replace a page body with a ProseMirror document: the snapshot id and whether it changed.
 
@@ -167,6 +187,8 @@ async def write_document(
     await check_document_version(backend, document)
     await check_not_busy(members, member_id, page)
     current = await backend.get_page_json(page.id)
+    if expected_document is not None and current != expected_document:
+        raise ToolError("The page changed. Read get_page_blocks again before editing.")
     snapshot_id = await snapshots.save(
         member_id=member_id,
         page_id=page.id,
@@ -290,6 +312,8 @@ def register(
 ) -> None:
     policy = SpacePolicy(settings.allowed_spaces)
     docmost_base = str(settings.docmost_url).rstrip("/")
+
+    block_locks: WeakValueDictionary[str, asyncio.Lock] = WeakValueDictionary()
 
     def result(page: Page, **extra: Any) -> dict[str, Any]:
         return {
@@ -1042,5 +1066,95 @@ def register(
                     backend, member_id, found, snapshot.content, "replace", "restore_snapshot"
                 )
             return {**written, "restored_snapshot_id": snapshot_id}
+
+        return await as_member(members, action)
+
+    @mcp.tool(
+        name="get_page_blocks",
+        description=(
+            "Read a page as top-level ProseMirror JSON blocks and a revision for "
+            "edit_page_blocks. Keep all attributes when changing a block."
+        ),
+        annotations=_READ_ONLY,
+        auth=require_scopes("read"),
+    )
+    async def get_page_blocks(page: PageRef) -> dict[str, Any]:
+        async def action(backend: DocmostBackend) -> dict[str, Any]:
+            found = await load_page(backend, page)
+            document = await backend.get_page_json(found.id)
+            content = json.dumps(document.get("content", []), ensure_ascii=False)
+            if len(content) > min(MAX_JSON_CHARS, settings.max_page_chars * 5):
+                raise ToolError("This page is too large to read as blocks.")
+            return result(
+                found,
+                revision=document_revision(document),
+                notice=NOTICE,
+                block_count=len(document.get("content", [])),
+                content=wrap(content, source=f"page {found.id}"),
+            )
+
+        return await as_member(members, action)
+
+    @mcp.tool(
+        name="edit_page_blocks",
+        description=(
+            "Replace selected top-level JSON blocks, keeping all other blocks unchanged. "
+            "Requires the revision from get_page_blocks; reread after a conflict. "
+            "Saves a snapshot and refuses recent edits by another person. "
+            "Uses a whole-document JSON write: concurrent edits during the write "
+            "are not protected by an atomic server revision check. "
+            "Use when nobody is editing the page. dry_run validates without writing."
+        ),
+        annotations=_OVERWRITE,
+        auth=require_scopes("write"),
+    )
+    async def edit_page_blocks(
+        page: PageRef,
+        revision: Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")],
+        replacements: Annotated[list[BlockReplacement], Field(min_length=1, max_length=50)],
+        dry_run: DryRun = False,
+    ) -> dict[str, Any]:
+        member_id = current_member_id()
+
+        async def action(backend: DocmostBackend) -> dict[str, Any]:
+            found = await load_page(backend, page)
+            lock = block_locks.setdefault(found.id, asyncio.Lock())
+            async with lock:
+                current = await backend.get_page_json(found.id)
+                if document_revision(current) != revision:
+                    raise ToolError("The page changed. Read get_page_blocks again before editing.")
+                document = copy.deepcopy(current)
+                blocks = document.get("content", [])
+                seen: set[int] = set()
+                for change in replacements:
+                    if change.index in seen or change.index >= len(blocks):
+                        raise ToolError("Block indices must be unique and within the current page.")
+                    seen.add(change.index)
+                    blocks[change.index] = change.block
+                problems = check_document(document)
+                if problems:
+                    raise ToolError("The document was not written: " + " ".join(problems))
+                await check_document_version(backend, document)
+                if len(json.dumps(document)) > MAX_JSON_CHARS:
+                    raise ToolError("The proposed page is too large.")
+                if dry_run:
+                    return result(found, dry_run=True, changed=document != current)
+                snapshot_id, changed = await write_document(
+                    backend,
+                    snapshots,
+                    members,
+                    member_id,
+                    found,
+                    document,
+                    "edit_page_blocks",
+                    expected_document=current,
+                )
+                stored = await backend.get_page_json(found.id)
+                return result(
+                    found,
+                    changed=changed,
+                    snapshot_id=str(snapshot_id),
+                    revision=document_revision(stored),
+                )
 
         return await as_member(members, action)

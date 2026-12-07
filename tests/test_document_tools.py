@@ -316,3 +316,117 @@ def test_smart_date_json_roundtrip(server: RunningServer, docmost: FakeDocmost) 
     )
     assert result["changed"]
     assert outline(docmost.pages["p1"]["document"]) == outline(SMART_DATE)
+
+
+@pytest.mark.parametrize("kind", ["itemsByLabel", "recentlyUpdated"])
+def test_dynamic_page_blocks_schema_and_markdown_warning(kind: str) -> None:
+    block = {"type": kind, "attrs": {"scope": "current", "labels": ["roadmap"]}}
+    assert check_document(_doc(block)) == []
+    assert markdown_losses(_doc(block)) == [f"{kind} blocks"]
+    table = _doc(
+        {
+            "type": "table",
+            "content": [
+                {
+                    "type": "tableRow",
+                    "content": [
+                        {"type": "tableCell", "content": [block]},
+                        {"type": "tableHeader", "content": [block]},
+                    ],
+                }
+            ],
+        }
+    )
+    assert check_document(table) == []
+    assert check_document(_doc({"type": "transclusionSource", "content": [block]})) == []
+
+
+@pytest.mark.parametrize("kind", ["itemsByLabel", "recentlyUpdated"])
+@pytest.mark.parametrize("version", ["0.98.0", ""])
+def test_dynamic_page_blocks_refuse_old_or_unknown_version(
+    server: RunningServer, docmost: FakeDocmost, kind: str, version: str
+) -> None:
+    docmost.recorder.routes["/api/version"] = ok({"currentVersion": version})
+    token = server.token(scopes=("write",))
+    document = _doc({"type": kind})
+    preview = server.call(
+        token,
+        "replace_page_json",
+        {
+            "page": "p1",
+            "document": document,
+            "dry_run": True,
+        },
+    )
+    assert preview["problems"]
+    with pytest.raises(ToolError, match=r"0\.98\.1"):
+        server.call(token, "replace_page_json", {"page": "p1", "document": document})
+    assert not any(r.url.path == "/api/pages/update" for r in docmost.recorder.requests)
+
+
+def test_block_edit_keeps_other_formatting_and_rejects_stale_revision(
+    server: RunningServer, docmost: FakeDocmost
+) -> None:
+    token = server.token(scopes=("write",))
+    server.call(token, "replace_page_json", {"page": "p1", "document": COLORED})
+    read = server.call(token, "get_page_blocks", {"page": "p1"})
+    replacement = _para("Changed", textAlign="right")
+    arguments = {
+        "page": "p1",
+        "revision": read["revision"],
+        "replacements": [{"index": 0, "block": replacement}],
+    }
+    assert server.call(token, "edit_page_blocks", {**arguments, "dry_run": True})["changed"]
+    assert docmost.pages["p1"]["document"] == COLORED
+    written = server.call(token, "edit_page_blocks", arguments)
+    assert written["snapshot_id"]
+    assert docmost.pages["p1"]["document"]["content"][1] == COLORED["content"][1]
+    with pytest.raises(ToolError, match="page changed"):
+        server.call(token, "edit_page_blocks", arguments)
+    restored = server.call(token, "restore_snapshot", {"snapshot_id": written["snapshot_id"]})
+    assert restored["changed"]
+    assert docmost.pages["p1"]["document"] == COLORED
+    with pytest.raises(ToolError):
+        server.call(server.token(), "edit_page_blocks", arguments)
+
+
+@pytest.mark.parametrize("indices", [[0, 0], [100]])
+def test_block_edit_rejects_duplicate_and_missing_indices(
+    server: RunningServer, docmost: FakeDocmost, indices: list[int]
+) -> None:
+    token = server.token(scopes=("write",))
+    revision = server.call(token, "get_page_blocks", {"page": "p1"})["revision"]
+    with pytest.raises(ToolError, match="indices"):
+        server.call(
+            token,
+            "edit_page_blocks",
+            {
+                "page": "p1",
+                "revision": revision,
+                "replacements": [{"index": i, "block": _para("New")} for i in indices],
+            },
+        )
+    assert not any(r.url.path == "/api/pages/update" for r in docmost.recorder.requests)
+
+
+def test_block_edit_rechecks_document_before_snapshot(
+    server: RunningServer, docmost: FakeDocmost, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    token = server.token(scopes=("write",))
+    revision = server.call(token, "get_page_blocks", {"page": "p1"})["revision"]
+
+    async def concurrent_edit(*_: object) -> None:
+        docmost.pages["p1"]["document"] = _doc(_para("Someone else's edit"))
+
+    monkeypatch.setattr(write, "check_not_busy", concurrent_edit)
+    with pytest.raises(ToolError, match="page changed"):
+        server.call(
+            token,
+            "edit_page_blocks",
+            {
+                "page": "p1",
+                "revision": revision,
+                "replacements": [{"index": 0, "block": _para("Mine")}],
+            },
+        )
+    assert not any(r.url.path == "/api/pages/update" for r in docmost.recorder.requests)
