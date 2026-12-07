@@ -217,7 +217,7 @@ def test_section_edit(server: RunningServer, token: str) -> None:
 
 
 def test_cross_space_permissions_and_trashed_children(server: RunningServer, token: str) -> None:
-    if os.environ.get("DOCMOST_VERSION") not in {"0.98.0", "latest"}:
+    if os.environ.get("DOCMOST_VERSION") not in {"0.98.0", "0.98.1", "latest"}:
         pytest.skip("Regression coverage for Docmost 0.98 move/copy changes")
     owner = server.token(scopes=("admin", "write", "delete"), email=OWNER[0], password=OWNER[1])
     unique = uuid.uuid4().hex[:8]

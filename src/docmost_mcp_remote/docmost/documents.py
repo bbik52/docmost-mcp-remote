@@ -15,14 +15,16 @@ from typing import Any
 
 _CELL = (
     "(paragraph | heading | bulletList | orderedList | taskList | blockquote | callout | image"
-    " | video | audio | subpages | attachment | mathBlock | details | codeBlock)+"
+    " | video | audio | subpages | itemsByLabel | recentlyUpdated | attachment"
+    " | mathBlock | details | codeBlock)+"
 )
 _TRANSCLUDED = (
     "(paragraph | heading | blockquote | codeBlock | horizontalRule | bulletList | orderedList"
     " | taskList | image | video | audio | attachment | callout | details | embed | mathBlock"
-    " | table | drawio | excalidraw | pdf | subpages | columns | youtube)+"
+    " | table | drawio | excalidraw | pdf | subpages | itemsByLabel | recentlyUpdated"
+    " | columns | youtube)+"
 )
-#: Content expression and groups of each node type in Docmost 0.98's CE editor
+#: Content expression and groups of each node type in Docmost 0.98.1's CE editor
 #: schema, read from Docmost with ``getSchema(tiptapExtensions)``. Older
 #: releases know fewer types; the comparison after a write catches those.
 NODE_SCHEMA: dict[str, tuple[str, str]] = {
@@ -66,6 +68,8 @@ NODE_SCHEMA: dict[str, tuple[str, str]] = {
     "excalidraw": ("", "block"),
     "embed": ("", "block"),
     "subpages": ("", "block"),
+    "itemsByLabel": ("", "block"),
+    "recentlyUpdated": ("", "block"),
     "columns": ("column+", "block"),
     "column": ("block+", "block"),
     "status": ("", "inline"),
