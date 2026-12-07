@@ -140,7 +140,10 @@ async def check_not_busy(members: MemberService, member_id: uuid.UUID, page: Pag
 
 async def check_document_version(backend: DocmostBackend, document: dict[str, Any]) -> None:
     """Do not send new node types to releases that would silently drop them."""
-    if any(kind == "date" for kind, _ in outline(document)):
+    kinds = {kind for kind, _ in outline(document)}
+    if kinds & {"itemsByLabel", "recentlyUpdated"}:
+        await require_known_version(backend, Version(0, 98, 1))
+    if "date" in kinds:
         await require_known_version(backend, Version(0, 98, 0))
 
 

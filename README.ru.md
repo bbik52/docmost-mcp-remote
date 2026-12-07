@@ -623,7 +623,7 @@ Docmost Community Edition **0.80.1 и новее**. Более старые ве
 опубликованные уязвимости, доступные через методы, которые вызывает этот
 сервер (CVE-2026-34212, исправлена в 0.71.0, и CVE-2026-48073, исправлена в
 0.80.1). CI прогоняет интеграционные тесты на Docmost 0.80.1,
-0.97.0 и 0.98.0: минимальной поддерживаемой, предпоследней и последней
+0.97.0 и 0.98.1: минимальной поддерживаемой, предпоследней и последней
 проверенной версии. Docker-тег `latest` проверяется дополнительно;
 его падение не блокирует CI. Более новые релизы в большинстве случаев работают
 и пишут в лог предупреждение, пока их не добавят в проверяемый диапазон. Пользователи,
@@ -780,7 +780,7 @@ DATABASE_TEST_URL=postgresql://test:test@localhost:5433/test uv run pytest
 Интеграционные тесты работают с настоящим Docmost:
 
 ```sh
-DOCMOST_VERSION=0.98.0 docker compose -f tests/integration/compose.yaml up -d
+DOCMOST_VERSION=0.98.1 docker compose -f tests/integration/compose.yaml up -d
 DOCMOST_TEST_URL=http://localhost:3000 uv run pytest tests/integration
 ```
 
