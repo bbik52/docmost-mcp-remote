@@ -475,6 +475,18 @@ class CeDocmostSession:
             body["groupId"] = group_id
         await self._call("spaces/members/change-role", body)
 
+    async def remove_space_member(
+        self, space_id: str, *, user_id: str | None = None, group_id: str | None = None
+    ) -> None:
+        if (user_id is None) == (group_id is None):
+            raise ValueError("Give exactly one user or group.")
+        body = {"spaceId": space_id}
+        if user_id is not None:
+            body["userId"] = user_id
+        if group_id is not None:
+            body["groupId"] = group_id
+        await self._call("spaces/members/remove", body)
+
     async def workspace_members(
         self, *, query: str | None = None, cursor: str | None = None, limit: int = 50
     ) -> Paginated[WorkspaceMember]:
@@ -550,6 +562,9 @@ class CeDocmostSession:
 
     async def add_group_members(self, group_id: str, user_ids: list[str]) -> None:
         await self._call("groups/members/add", {"groupId": group_id, "userIds": user_ids})
+
+    async def remove_group_member(self, group_id: str, user_id: str) -> None:
+        await self._call("groups/members/remove", {"groupId": group_id, "userId": user_id})
 
     async def invitations(
         self, *, query: str | None = None, cursor: str | None = None, limit: int = 50

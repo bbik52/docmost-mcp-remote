@@ -7,6 +7,31 @@ when upgrading lists it under "Upgrade notes".
 
 ## [Unreleased]
 
+## [1.5.0] - 2026-12-07
+
+### Upgrade notes
+
+- No database migrations or required configuration changes. Existing tool names,
+  parameters and behavior are preserved. Docmost CE 0.80.1 remains the minimum.
+- The two new removal tools require admin scope and the caller's Docmost rights.
+  Group membership removal is unavailable when ALLOWED_SPACES is set because its
+  effects cannot be confined to individual spaces. Space removal honors the list.
+
+### Added
+
+- Remove users from groups and direct user/group memberships from spaces,
+  without deleting accounts, groups or content. Ask for confirmation in supported clients,
+  preserve an active administrator/member, and protect the default group.
+- Verify individual removals and report removed, already-absent, unconfirmed and
+  unattempted targets explicitly for non-atomic batches. Checks are serialized
+  within this server instance, not across external clients or processes.
+
+### Changed
+
+- Clarify when to use whole-page Markdown, heading sections, selected JSON
+  blocks and whole-document JSON. Link the corresponding read/edit workflows
+  in tool descriptions without renaming tools or changing their input schemas.
+
 ## [1.4.0] - 2026-12-07
 
 ### Upgrade notes

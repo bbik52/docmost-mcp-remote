@@ -280,9 +280,10 @@ def register(mcp: FastMCP, settings: Settings, members: MemberService) -> None:
     @mcp.tool(
         name="get_page_outline",
         description=(
-            "The headings of a page with their level and size, without the body. Use it to "
-            "find a section of a long page, then get_section to read it and replace_section "
-            "to change it. Section 0 is the text before the first heading."
+            "Read only the heading-based outline: section indices, heading levels and sizes, "
+            "not the page body or JSON block indices. Follow with get_section to read a section "
+            "and replace_section to edit it as Markdown. For top-level JSON blocks use "
+            "get_page_blocks instead. Section 0 is the text before the first heading."
         ),
         annotations=_READ_ONLY,
         auth=require_scopes("read"),
@@ -317,9 +318,10 @@ def register(mcp: FastMCP, settings: Settings, members: MemberService) -> None:
     @mcp.tool(
         name="get_section",
         description=(
-            "Read one section of a page as Markdown: its heading and everything up to the next "
-            "heading of the same or a higher level, subsections included. Returns section_hash "
-            "for replace_section."
+            "Read one heading-based section as Markdown, using an index from get_page_outline. "
+            "Includes the heading and subsections up to the next heading of the same or higher "
+            "level; returns section_hash for replace_section. For rich-text JSON block indices "
+            "and revisions use get_page_blocks instead."
         ),
         annotations=_READ_ONLY,
         auth=require_scopes("read"),

@@ -2,12 +2,12 @@
 
 Listing is read scope. Creating and changing spaces and giving people a role
 in a space need the ``admin`` scope, which a member grants a client only on
-purpose; Docmost still checks the member's own rights. Removing members and
-deleting spaces are not offered.
+purpose; Docmost still checks the member's own rights. Permanent deletion is not offered.
 """
 
 from __future__ import annotations
 
+import asyncio
 import re
 from typing import Annotated, Any
 
@@ -24,6 +24,12 @@ from docmost_mcp_remote.docmost.version import Version
 from docmost_mcp_remote.members import MemberService
 from docmost_mcp_remote.tools.common import as_member, require_known_version
 from docmost_mcp_remote.tools.confirm import confirm, named
+from docmost_mcp_remote.tools.membership import (
+    keep_space_admin,
+    remove_batch,
+    resolve_groups,
+    space_members,
+)
 from docmost_mcp_remote.tools.read import Cursor, Limit, page_ref
 from docmost_mcp_remote.tools.spaces import SpacePolicy
 
@@ -121,7 +127,9 @@ async def _group_ids(backend: DocmostBackend, refs: list[str]) -> list[str]:
     return ids
 
 
-def register(mcp: FastMCP, settings: Settings, members: MemberService) -> None:
+def register(
+    mcp: FastMCP, settings: Settings, members: MemberService, *, membership_lock: asyncio.Lock
+) -> None:
     policy = SpacePolicy(settings.allowed_spaces)
     docmost_base = str(settings.docmost_url).rstrip("/")
 
@@ -427,6 +435,87 @@ def register(mcp: FastMCP, settings: Settings, members: MemberService) -> None:
                 "user_ids": user_ids,
                 "group_ids": group_ids,
             }
+
+        return await as_member(members, action)
+
+    @mcp.tool(
+        name="remove_space_members",
+        description=(
+            "Remove direct user or group memberships from one space, keeping accounts, groups "
+            "and page content. This does not revoke access inherited through other groups. "
+            "To remove a user from a group everywhere, use remove_group_members. "
+            "Needs admin scope and Docmost admin rights in the space; honors ALLOWED_SPACES. "
+            "Checks for a remaining active space administrator. "
+            "Asks for confirmation when supported. "
+            "Removals are sequential, not atomic: check complete and each outcome; "
+            "reread list_space_members after an unconfirmed result."
+        ),
+        annotations={"readOnlyHint": False, "destructiveHint": True, "openWorldHint": False},
+        auth=require_scopes("admin"),
+    )
+    async def remove_space_members(
+        space_id: SpaceId,
+        users: Annotated[
+            list[str] | None,
+            Field(max_length=25, description="User emails or ids; direct memberships only."),
+        ] = None,
+        groups: Annotated[
+            list[str] | None,
+            Field(
+                max_length=25,
+                description="Group names or ids; removes the group's role in this space.",
+            ),
+        ] = None,
+    ) -> dict[str, Any] | mt.InputRequiredResult:
+        if not users and not groups:
+            raise ToolError("Give at least one user or group.")
+
+        async def action(backend: DocmostBackend) -> dict[str, Any] | mt.InputRequiredResult:
+            await policy.check(backend, space_id)
+            user_ids = list(dict.fromkeys(await _user_ids(backend, users or [])))
+            group_ids = await resolve_groups(backend, groups) if groups else []
+            targets = [("user", uid) for uid in user_ids] + [("group", gid) for gid in group_ids]
+
+            async def check() -> set[tuple[str, str]]:
+                listed = await space_members(backend, space_id)
+                existing: set[tuple[str, str]] = {(member.type, member.id) for member in listed}
+                if any(target in existing for target in targets):
+                    await keep_space_admin(backend, listed, set(targets))
+                return existing
+
+            async def remove(kind: str, identifier: str) -> None:
+                await backend.remove_space_member(
+                    space_id,
+                    user_id=identifier if kind == "user" else None,
+                    group_id=identifier if kind == "group" else None,
+                )
+
+            async def absent(kind: str, identifier: str) -> bool:
+                return all(
+                    (member.type, member.id) != (kind, identifier)
+                    for member in await space_members(backend, space_id)
+                )
+
+            existing = await check()
+            if not any(target in existing for target in targets):
+                return {
+                    "space_id": space_id,
+                    **await remove_batch(targets, existing, remove, absent),
+                }
+            space = await backend.get_space(space_id)
+            who = ", ".join([*(users or []), *(groups or [])])
+            asked = await confirm(
+                f"Remove {who} from the space {named(space.name)}? "
+                "Only direct memberships are removed; access through other groups may remain."
+            )
+            if isinstance(asked, mt.InputRequiredResult):
+                return asked
+            async with membership_lock:
+                existing = await check()
+                return {
+                    "space_id": space_id,
+                    **await remove_batch(targets, existing, remove, absent),
+                }
 
         return await as_member(members, action)
 

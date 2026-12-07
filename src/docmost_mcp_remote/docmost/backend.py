@@ -177,6 +177,10 @@ class DocmostBackend(Protocol):
         group_id: str | None = None,
     ) -> None: ...
 
+    async def remove_space_member(
+        self, space_id: str, *, user_id: str | None = None, group_id: str | None = None
+    ) -> None: ...
+
     async def workspace_members(
         self, *, query: str | None = None, cursor: str | None = None, limit: int = 50
     ) -> Paginated[WorkspaceMember]: ...
@@ -198,6 +202,8 @@ class DocmostBackend(Protocol):
     ) -> Group: ...
 
     async def add_group_members(self, group_id: str, user_ids: list[str]) -> None: ...
+
+    async def remove_group_member(self, group_id: str, user_id: str) -> None: ...
 
     async def invitations(
         self, *, query: str | None = None, cursor: str | None = None, limit: int = 50
